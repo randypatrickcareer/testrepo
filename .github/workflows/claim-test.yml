@@ -1,0 +1,23 @@
+name: Claim scope test
+on: workflow_dispatch
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: akeyless-community/akeyless-github-action@v1.0.1
+        id: fetch
+        with:
+          access-id: ${{ vars.AKEYLESS_ACCESS_ID }}
+          access-type: jwt
+          static-secrets: |
+            - name: "/GitOps/app-config"
+              output-name: "app_config"
+      - env:
+          SECRET: ${{ steps.fetch.outputs.app_config }}
+        run: |
+          echo "Repo: ${{ github.repository }}"
+          echo "Retrieved ${#SECRET} characters"
