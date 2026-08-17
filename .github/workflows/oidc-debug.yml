@@ -1,0 +1,41 @@
+name: OIDC debug
+on: workflow_dispatch
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Request GitHub OIDC token and inspect claims
+        run: |
+          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -r '.value')
+          echo "token length: ${#TOKEN}"
+          echo "--- claims ---"
+          echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | jq '{aud, iss, sub, repository, repository_owner, ref}'
+          echo "$TOKEN" > /tmp/jwt
+
+      - name: Authenticate to Akeyless
+        run: |
+          RESP=$(curl -sS -w "\nHTTP:%{http_code}" -X POST https://api.akeyless.io/auth \
+            -H "Content-Type: application/json" \
+            -d "{\"access-id\":\"${{ vars.AKEYLESS_ACCESS_ID }}\",\"access-type\":\"jwt\",\"jwt\":\"$(cat /tmp/jwt)\"}")
+          echo "access-id used: ${{ vars.AKEYLESS_ACCESS_ID }}"
+          echo "$RESP" | sed 's/"token":"[^"]*"/"token":"REDACTED"/'
+
+      - name: Fetch the secret
+        run: |
+          TOK=$(curl -sS -X POST https://api.akeyless.io/auth \
+            -H "Content-Type: application/json" \
+            -d "{\"access-id\":\"${{ vars.AKEYLESS_ACCESS_ID }}\",\"access-type\":\"jwt\",\"jwt\":\"$(cat /tmp/jwt)\"}" | jq -r '.token')
+          echo "--- get-secret-value ---"
+          curl -sS -w "\nHTTP:%{http_code}" -X POST https://api.akeyless.io/get-secret-value \
+            -H "Content-Type: application/json" \
+            -d "{\"token\":\"$TOK\",\"names\":[\"/GitOps/app-config\"]}"
+          echo
+          echo "--- list-items ---"
+          curl -sS -X POST https://api.akeyless.io/list-items \
+            -H "Content-Type: application/json" \
+            -d "{\"token\":\"$TOK\"}" | jq '.items[]?.item_name'
